@@ -17,6 +17,7 @@ import androidx.webkit.WebViewClientCompat;
 public class MainActivity extends Activity {
     private static final String START = "https://appassets.androidplatform.net/assets/web/index.html";
     private WebView web;
+    private Updater updater;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -41,6 +42,15 @@ public class MainActivity extends Activity {
         setContentView(web);
         if (state != null) web.restoreState(state);
         else web.loadUrl(START);
+
+        updater = new Updater(this);
+        if (state == null) updater.check();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (updater != null) updater.onResume();
     }
 
     @Override
