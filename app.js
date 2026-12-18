@@ -257,6 +257,7 @@
   }
 
   function renderAll() {
+    goTo.token++; // supersede any review animation on the old board
     document.querySelector('.app').classList.toggle('reviewing', review.on);
     renderPieces();
     renderMarks();
@@ -337,13 +338,14 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   async function animate(m) {
-    const el = pieceEls.get(m.from);
+    const pieces = pieceEls; // delayed captures belong to this render only
+    const el = pieces.get(m.from);
     if (!el) return;
     el.classList.add('moving');
     for (let i = 1; i < m.path.length; i++) {
       place(el, m.path[i]);
       await wait(180);
-      if (m.caps[i - 1] !== undefined) pieceEls.get(m.caps[i - 1])?.classList.add('gone');
+      if (m.caps[i - 1] !== undefined) pieces.get(m.caps[i - 1])?.classList.add('gone');
     }
     if (m.promote) el.classList.add('k');
     await wait(120);
@@ -353,7 +355,9 @@
     busy = true;
     renderMarks();
     renderStatus();
+    const id = reqId;
     await animate(m);
+    if (id !== reqId) return; // new game during the move
     pushMove(m);
     busy = false;
     save();
@@ -531,6 +535,8 @@
     if (idx === review.idx) return;
     const step = idx === review.idx + 1 && animateStep;
     const from = review.idx;
+    // A second forward click can arrive before the first move settles.
+    if (step && boardEl.querySelector('.moving')) renderPieces();
     review.idx = idx;
     review.cand = -1;
     const nav = ++goTo.token;
@@ -731,6 +737,7 @@
     dlg.querySelector(`input[name=color][value="${game.human}"]`).checked = true;
     dlg.querySelector(`input[name=level][value="${game.level}"]`).checked = true;
     dlg.querySelector(`input[name=variant][value="${game.variant}"]`).checked = true;
+    dlg.returnValue = '';
     dlg.showModal();
   });
 
