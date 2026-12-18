@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Шашки">
+  <meta name="theme-color" content="#2b1d14">
+  <title>Шашки</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <main>
+      <div class="board-wrap">
+        <div id="board" class="board"></div>
+      </div>
+      <aside class="panel">
+        <h1>Шашки</h1>
+        <div id="status" class="status"></div>
+        <div class="buttons">
+          <button id="btnNew" class="primary">Новая игра</button>
+          <button id="btnUndo">Вернуть ход</button>
+          <button id="btnHint">Подсказка</button>
+          <button id="btnFlip">Повернуть доску</button>
+        </div>
+        <div class="info" id="info"></div>
+        <ol id="moves" class="moves"></ol>
+      </aside>
+    </main>
+  </div>
+
+  <dialog id="newDialog">
+    <form method="dialog">
+      <h2>Новая игра</h2>
+      <fieldset>
+        <legend>Играю</legend>
+        <div class="seg">
+          <label><input type="radio" name="color" value="1" checked><span>белыми</span></label>
+          <label><input type="radio" name="color" value="-1"><span>чёрными</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Соперник</legend>
+        <div class="levels">
+          <label><input type="radio" name="level" value="0"><span>Новичок</span></label>
+          <label><input type="radio" name="level" value="1"><span>Любитель</span></label>
+          <label><input type="radio" name="level" value="2"><span>Разрядник</span></label>
+          <label><input type="radio" name="level" value="3" checked><span>Мастер</span></label>
+          <label><input type="radio" name="level" value="4"><span>Гроссмейстер</span></label>
+        </div>
+      </fieldset>
+      <div class="dialog-buttons">
+        <button value="cancel" formnovalidate>Отмена</button>
+        <button value="ok" class="primary">Начать</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

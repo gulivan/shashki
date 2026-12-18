@@ -1,0 +1,43 @@
+// node test/rules.test.js
+const E = require('../engine.js');
+const assert = require('assert');
+const S = E.nameToSq;
+function pos(w, b, wk = [], bk = []) {
+  const x = new Int8Array(32);
+  w.forEach((n) => (x[S(n)] = 1)); b.forEach((n) => (x[S(n)] = -1));
+  wk.forEach((n) => (x[S(n)] = 2)); bk.forEach((n) => (x[S(n)] = -2));
+  return x;
+}
+const names = (ms) => ms.map(E.moveNotation).sort();
+
+// perft from the start (known Russian draughts values)
+[7, 49, 302, 1469, 7482, 37986, 190146].forEach((n, i) =>
+  assert.strictEqual(E.perft(E.initialBoard(), 1, i + 1), n, 'perft ' + (i + 1)));
+
+// man captures backwards
+assert.deepStrictEqual(names(E.genMoves(pos(['d4'], ['c3']), 1)), ['d4:b2']);
+
+// capture is mandatory, but not necessarily the longest one
+let ms = names(E.genMoves(pos(['c3', 'h2'], ['d4', 'f6', 'g3']), 1));
+assert.deepStrictEqual(ms, ['c3:e5:g7', 'h2:f4']);
+
+// man promotes during a capture and continues as a king
+ms = names(E.genMoves(pos(['b6'], ['c7', 'e7', 'h4'], [], []), 1));
+assert.deepStrictEqual(ms, ['b6:d8:f6', 'b6:d8:g5'], 'promote mid-capture then fly');
+const m = E.genMoves(pos(['b6'], ['c7', 'e7']), 1)[0];
+assert.ok(m.promote);
+
+// a king can't jump two pieces standing next to each other
+ms = names(E.genMoves(pos([], ['b2', 'c3'], ['a1']), 1));
+assert.deepStrictEqual(ms.filter((x) => x.includes(':')), []);
+
+// king must land where it can continue capturing
+// (a1 takes c3; only landing on e5 lets it go on to take f4)
+ms = names(E.genMoves(pos([], ['c3', 'f4'], ['a1']), 1));
+assert.ok(ms.every((x) => x.startsWith('a1:e5:')), 'must continue: ' + ms);
+
+// no moves = loss is handled by search
+const r = E.think(pos(['a1'], [], [], []), -1, { timeMs: 50 });
+assert.strictEqual(r.move, null);
+
+console.log('rules ok');
