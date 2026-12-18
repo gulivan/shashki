@@ -40,4 +40,18 @@ assert.ok(ms.every((x) => x.startsWith('a1:e5:')), 'must continue: ' + ms);
 const r = E.think(pos(['a1'], [], [], []), -1, { timeMs: 50 });
 assert.strictEqual(r.move, null);
 
+// Search must see forced replies below the root, including flying kings,
+// multiple jumps and single jumps. Each line wins on the third ply.
+for (const [board, side, expected] of [
+  [pos(['a3', 'e3'], ['d6'], [], ['a5', 'b4']), -1, 'a5-d8'], // a3:c5:e7 d8:g5:d2
+  [pos([], ['f4', 'e3', 'h2'], ['d6']), -1, 'e3-d2'], // d6:g3 h2:f4
+  [pos(['c7', 'b6'], ['a7', 'e7', 'e5']), 1, 'c7-d8'], // a7:c5 d8:f6:d4:b6
+]) {
+  const before = board.slice();
+  const result = E.think(board, side, { maxDepth: 3, timeMs: 1000 });
+  assert.strictEqual(E.moveNotation(result.move), expected);
+  assert.strictEqual(result.score, E.MATE - 3);
+  assert.deepStrictEqual(board, before);
+}
+
 console.log('rules ok');

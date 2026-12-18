@@ -225,11 +225,24 @@
     ['a7', 'b8', 'b6', 'c7', 'c5', 'd6', 'd4', 'e5', 'e3', 'f4', 'f2', 'g3', 'g1', 'h2'].map(nameToSq)
   );
   const W_GUARD = new Map([[nameToSq('c1'), 8], [nameToSq('e1'), 8], [nameToSq('a1'), 2], [nameToSq('g1'), 4]]);
-  const B_GUARD = new Map([[nameToSq('f8'), 8], [nameToSq('d8'), 8], [nameToSq('h8'), 2], [nameToSq('b8'), 4]]);
   const CENTER = new Set(['c3', 'e3', 'd4', 'f4', 'c5', 'e5', 'd6', 'f6'].map(nameToSq));
   const STRONG_CENTER = new Set(['d4', 'e5', 'c5', 'f4'].map(nameToSq));
 
-  // static score from White's point of view
+  // Men score from White's perspective. Rotate the board for Black.
+  // Keep the c1/f8 guard and mobility valuable in the opening, then
+  // shift the emphasis to advancement as the board empties.
+  const menByCount = Array.from({ length: 33 }, (_, total) => {
+    const advance = total < 10 ? 1.5 : total === 10 ? 1 : total < 16 ? 0.5 : 0;
+    const guard = total < 10 ? 0.5 : total === 10 ? 1 : total < 16 ? 1.5 : 2;
+    return SQ_RC.map(([r, c], sq) =>
+      ADV[7 - r] * advance
+      + (CENTER.has(sq) ? (STRONG_CENTER.has(sq) ? 7 : 4) : 0)
+      - (c === 0 || c === 7 ? 3 : 0) + (W_GUARD.get(sq) || 0) * guard
+      + (sq === nameToSq('c1') ? 12 : 0));
+  });
+  const kingTable = SQ_RC.map((_, sq) =>
+    (MAIN_DIAG.has(sq) ? 18 : 0) + (DOUBLE_DIAG.has(sq) ? 6 : 0));
+
   function evaluateWhite(b) {
     let wm = 0, wk = 0, bm = 0, bk = 0;
     for (let sq = 0; sq < 32; sq++) {
@@ -237,30 +250,17 @@
       if (p === 1) wm++; else if (p === 2) wk++; else if (p === -1) bm++; else if (p === -2) bk++;
     }
     const total = wm + wk + bm + bk;
-    const endW = total <= 10 ? 2 : total <= 16 ? 1.5 : 1;
-    const guardW = total >= 16 ? 1 : total >= 10 ? 0.5 : 0;
-
+    const table = menByCount[total];
     let s = MAN * (wm - bm) + KING * (wk - bk);
     for (let sq = 0; sq < 32; sq++) {
       const p = b[sq];
-      if (!p) continue;
-      const r = rowOf(sq), c = colOf(sq);
-      if (p === 1) {
-        s += ADV[7 - r] * endW;
-        if (CENTER.has(sq)) s += STRONG_CENTER.has(sq) ? 7 : 4;
-        if (c === 0 || c === 7) s -= 3;
-        const g = W_GUARD.get(sq); if (g) s += g * guardW;
-      } else if (p === -1) {
-        s -= ADV[r] * endW;
-        if (CENTER.has(sq)) s -= STRONG_CENTER.has(sq) ? 7 : 4;
-        if (c === 0 || c === 7) s += 3;
-        const g = B_GUARD.get(sq); if (g) s -= g * guardW;
-      } else {
-        const k = (MAIN_DIAG.has(sq) ? 18 : 0) + (DOUBLE_DIAG.has(sq) ? 6 : 0);
-        s += p > 0 ? k : -k;
-      }
+      if (p === 1) s += table[sq];
+      else if (p === -1) s -= table[31 - sq];
+      else if (p === 2) s += kingTable[sq];
+      else if (p === -2) s -= kingTable[sq];
     }
 
+    s += 4 * (countMoves(b, 1) - countMoves(b, -1));
     // trading down while ahead is good
     const wMat = wm + 3 * wk, bMat = bm + 3 * bk;
     if (wMat !== bMat) {
@@ -395,7 +395,124 @@
       }
       m.sc = sc;
     }
-    moves.sort((a, b) => b.sc - a.sc);
+    if (giveaway || moves.length > 12) {
+      moves.sort((a, b) => b.sc - a.sc);
+      return;
+    }
+    // Stable insertion sort for short lists.
+    for (let i = 1; i < moves.length; i++) {
+      const m = moves[i];
+      let j = i;
+      while (j && moves[j - 1].sc < m.sc) {
+        moves[j] = moves[j - 1];
+        j--;
+      }
+      moves[j] = m;
+    }
+  }
+
+  // With four squares per row, a diagonal step shifts by 4, or by
+  // 3/5 on the alternating rows. Mask out wraparound at files a and h.
+  const nw = x => ((x & 0x0f0f0f0f) >>> 4) | ((x & 0xe0e0e0e0) >>> 5);
+  const ne = x => ((x & 0xf0f0f0f0) >>> 4) | ((x & 0x07070707) >>> 3);
+  const sw = x => ((x & 0x0f0f0f0f) << 4) | ((x & 0xe0e0e0e0) << 3);
+  const se = x => ((x & 0xf0f0f0f0) << 4) | ((x & 0x07070707) << 5);
+  function jumpers(enemy, empty) {
+    return nw(enemy & nw(empty)) | ne(enemy & ne(empty))
+      | sw(enemy & sw(empty)) | se(enemy & se(empty));
+  }
+
+  // Search only needs from/to and captured pieces, never notation.
+  // Sort references in a separate list per ply. Scores are scratch
+  // values used only during sorting, before any recursive calls.
+  const lists = Array.from({ length: MAX_PLY }, () => []);
+  const steps = [1, -1, 2].map(p => RAYS.map((rays, from) => {
+    const out = [];
+    for (let d = 0; d < 4; d++) {
+      if (p === 1 && d >= 2 || p === -1 && d < 2) continue;
+      for (const to of rays[d]) {
+        out.push({ from, to, caps: [], cv: [], mask: 0, promote: p !== 2 && isPromoRow(to, p), sc: 0 });
+        if (p !== 2) break;
+      }
+    }
+    return out;
+  }));
+
+  // Most jumps are single captures. Cache those too, falling back to
+  // the rules generator for promotion, multiple targets or continuations.
+  const jumps = [1, -1].map(side => RAYS.map((rays, from) => rays
+    .filter(ray => ray.length >= 2)
+    .map(([c, to]) => ({ from, to, caps: [c], cv: [-side], mask: 1 << c, promote: false, sc: 0 }))));
+
+  function classicMoves(ply, depth) {
+    const out = lists[ply];
+    out.length = 0;
+    let us = 0, them = 0, kings = 0;
+    for (let sq = 0; sq < 32; sq++) {
+      const p = B[sq] * side;
+      if (p > 0) us |= 1 << sq;
+      else if (p < 0) them |= 1 << sq;
+      if (p === 2 || p === -2) kings |= 1 << sq;
+    }
+    const empty = ~(us | them);
+    let sources = us & (jumpers(them, empty) | kings);
+    while (sources) {
+      const sq = 31 - Math.clz32(sources & -sources);
+      let single = null;
+      if (!(kings & (1 << sq))) {
+        for (const m of jumps[side === 1 ? 0 : 1][sq]) {
+          if (!(them & m.mask) || B[m.to]) continue;
+          if (single || (kings & m.mask) || isPromoRow(m.to, side)
+              || (jumpers(them & ~m.mask, empty | (1 << sq)) & (1 << m.to))) {
+            single = null;
+            break;
+          }
+          single = m;
+        }
+      }
+      if (single) out.push(single);
+      else genCapturesFrom(B, sq, out);
+      sources &= sources - 1;
+    }
+    // A flying king can reach the same position along several paths.
+    // Count that as one reply for the forced-move extension.
+    if (out.length) {
+      for (let i = out.length - 1; i > 0; i--) {
+        const m = out[i];
+        for (let j = i - 1; j >= 0 && out[j].from === m.from; j--) {
+          if (sameMove(out[j], m.from, m.to, m.mask)) {
+            out.splice(i, 1);
+            break;
+          }
+        }
+      }
+      return out;
+    }
+    // null means a quiet leaf with a legal move. An empty list still
+    // means a loss, even at the quiescence horizon.
+    const leaf = depth < 0 || (depth === 0 && !(them & jumpers(us, empty))
+      && (!(them & kings) || !hasCapture(B, -side)));
+    sources = us & (kings | (side > 0 ? sw(empty) | se(empty) : nw(empty) | ne(empty)));
+    const forward = steps[side === 1 ? 0 : 1];
+    while (sources) {
+      const sq = 31 - Math.clz32(sources & -sources);
+      sources &= sources - 1;
+      if (!(kings & (1 << sq))) {
+        if (leaf) return null;
+        for (const m of forward[sq]) if (!B[m.to]) out.push(m);
+      } else {
+        let i = 0;
+        for (const ray of RAYS[sq]) {
+          for (let j = 0; j < ray.length; j++) {
+            if (B[ray[j]]) break;
+            if (leaf) return null;
+            out.push(steps[2][sq][i + j]);
+          }
+          i += ray.length;
+        }
+      }
+    }
+    return out;
   }
 
   function search(depth, alpha, beta, ply) {
@@ -403,16 +520,14 @@
     if (stopped) return 0;
     if (ply > 0 && isDrawByRule()) return 0;
 
-    const moves = genMoves(B, side);
-    if (!moves.length) return giveaway ? MATE - ply : -MATE + ply;
-    if (ply >= MAX_PLY - 1) return side * evalWhite(B);
-
-    const forced = moves[0].caps.length > 0;
-    if (depth <= 0 && !forced) {
-      // quiet position: stand pat, but look one ply deeper if the opponent threatens a capture
-      const stand = side * evalWhite(B);
-      if (depth < 0 || !hasCapture(B, -side)) return stand;
-      depth = 0; // children get depth -1: they resolve captures, then stop
+    // Classic probes the transposition table before generating moves.
+    let moves;
+    if (giveaway) {
+      moves = genMoves(B, side);
+      if (!moves.length) return MATE - ply;
+      if (ply >= MAX_PLY - 1) return side * evalWhite(B);
+      if (depth <= 0 && !moves[0].caps.length && (depth < 0 || !hasCapture(B, -side)))
+        return side * evalWhite(B);
     }
 
     const idx = h1 & TT_MASK;
@@ -427,9 +542,16 @@
       }
     }
 
+    if (!giveaway) {
+      moves = classicMoves(ply, depth);
+      if (!moves) return side * evalWhite(B);
+      if (!moves.length) return -MATE + ply;
+      if (ply >= MAX_PLY - 1) return side * evalWhite(B);
+    }
+    const forced = moves[0].caps.length > 0;
     // single reply or capture sequence: don't spend depth on it
     const ext = moves.length === 1 && ply < 40 ? 1 : 0;
-    orderMoves(moves, ply, tf, tt, tm);
+    if (giveaway || moves.length > 1) orderMoves(moves, ply, tf, tt, tm);
 
     const a0 = alpha;
     let best = -Infinity, bestM = moves[0];
