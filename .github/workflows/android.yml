@@ -47,7 +47,7 @@ jobs:
       - name: Build APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_ALIAS: shashki
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle -p android --no-daemon assembleRelease \
@@ -58,10 +58,13 @@ jobs:
 
       - name: Verify APK
         run: |
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --print-certs "dist/shashki-$VERSION.apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
-          "$BT/aapt2" dump badging "dist/shashki-$VERSION.apk" | grep -E "^package:|application-label:"
-          unzip -l "dist/shashki-$VERSION.apk" | grep -E "assets/web/(index.html|engine.js|worker.js)"
+          set -o pipefail
+          APK="dist/shashki-$VERSION.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          echo "build-tools: $BT"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | grep -E "^Verified|^Verifies|Signer #1 certificate (DN|SHA-256)"
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|^application-label"
+          unzip -l "$APK" | grep -E "assets/web/(index.html|engine.js|worker.js)"
 
       - uses: actions/upload-artifact@v4
         with:
