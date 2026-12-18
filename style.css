@@ -60,6 +60,7 @@ main {
   grid-template-columns: repeat(8, 1fr);
   grid-template-rows: repeat(8, 1fr);
   border: 2px solid #24160c;
+  box-sizing: content-box; /* squares and pieces share the full --size, the border sits outside */
 }
 
 .sq { position: relative; }

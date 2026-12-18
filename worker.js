@@ -1,4 +1,4 @@
-importScripts('engine.js?v=3');
+importScripts('engine.js?v=4');
 
 self.onmessage = (e) => {
   const { id, board, side, opts } = e.data;
