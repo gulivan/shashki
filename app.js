@@ -390,27 +390,39 @@
   let wid = 0;
   function startWorker() {
     try {
-      worker = new Worker('worker.js?v=5');
-      worker.onmessage = (e) => {
+      const active = worker = new Worker('worker.js?v=5');
+      active.onerror = () => {
+        if (worker !== active) return;
+        active.terminate();
+        worker = null;
+        for (const resolve of pending.values()) resolve(null);
+        pending.clear();
+      };
+      active.onmessage = (e) => {
         const cb = pending.get(e.data.id);
         pending.delete(e.data.id);
         cb && cb(e.data);
       };
     } catch (_) { worker = null; }
   }
-  function ask(p, opts) {
-    if (!worker) {
-      // fallback: think on the main thread
-      return wait(30).then(() => {
-        const r = E.think(p.b, p.s, opts);
-        return { move: r.move };
+  async function ask(p, opts) {
+    const request = reqId;
+    if (worker) {
+      const result = await new Promise((resolve) => {
+        const id = ++wid;
+        pending.set(id, resolve);
+        worker.postMessage({ id, board: Array.from(p.b), side: p.s, opts });
       });
+      if (result) return result;
     }
-    return new Promise((resolve) => {
-      const id = ++wid;
-      pending.set(id, resolve);
-      worker.postMessage({ id, board: Array.from(p.b), side: p.s, opts });
-    });
+    // Workers may be unavailable or fail asynchronously while loading.
+    await wait(30);
+    if (request !== reqId) return null;
+    const r = E.think(p.b, p.s, opts);
+    return {
+      move: r.move, score: r.score, depth: r.depth,
+      scores: r.scores && r.scores.map(({ m, s }) => ({ path: m.path, caps: m.caps, s })),
+    };
   }
   function cancelThinking() {
     reqId++;
