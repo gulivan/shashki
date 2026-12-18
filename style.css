@@ -247,14 +247,55 @@ input:checked + span { border-color: var(--accent); background: #5d412d; }
 }
 
 @media (orientation: portrait) {
-  :root { --size: min(calc(100vw - 80px), calc(100dvh - 330px)); }
-  main { flex-direction: column; align-items: center; }
-  .panel { width: calc(var(--size) + 44px); max-height: none; }
-  .buttons { grid-template-columns: repeat(4, 1fr); }
-  .moves { max-height: 140px; }
+  /* the whole game fits one screen: the board takes what is left after a compact panel */
+  :root {
+    --pad-x: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --pad-y: max(10px, env(safe-area-inset-top)) ;
+    --pad-b: max(10px, env(safe-area-inset-bottom));
+    --panel-min: 196px;
+    --size: min(calc(100vw - 2 * var(--pad-x) - 48px),
+                calc(100dvh - var(--pad-y) - var(--pad-b) - 48px - 12px - var(--panel-min)));
+  }
+  .app {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding: var(--pad-y) var(--pad-x) var(--pad-b);
+    align-items: stretch;
+  }
+  main { flex-direction: column; align-items: center; gap: 12px; height: 100%; }
+  .board-wrap { flex: none; }
+  .panel {
+    width: calc(var(--size) + 48px);
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .panel h1 { display: none; }
+  .status { min-height: 0; font-size: 19px; }
+  .buttons { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .buttons button { min-height: 48px; padding: 6px; font-size: 16px; line-height: 1.15; }
+  .info { font-size: 14px; }
+  .moves {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 2px 18px;
+    font-size: 16px;
+  }
+  .moves li { padding: 0; white-space: nowrap; }
+  .moves li::before { content: attr(data-n) ". "; color: var(--muted); }
+  .moves li span { min-width: 0; margin-right: 8px; }
 }
 
-@media (max-width: 600px) and (orientation: portrait) {
-  :root { --size: calc(100vw - 72px); }
-  .buttons { grid-template-columns: 1fr 1fr; }
+@media (orientation: portrait) and (max-width: 600px) {
+  .buttons button { font-size: 14px; }
+  .status { font-size: 17px; }
 }

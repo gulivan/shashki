@@ -217,6 +217,7 @@
     ol.innerHTML = '';
     for (let i = 0; i < game.moves.length; i += 2) {
       const li = document.createElement('li');
+      li.dataset.n = i / 2 + 1;
       for (const m of game.moves.slice(i, i + 2)) {
         const s = document.createElement('span');
         s.textContent = m.path.map(E.sqName).join(m.caps.length ? ':' : '-');
