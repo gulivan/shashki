@@ -281,6 +281,45 @@
     return s;
   }
 
+  /*
+   * Giveaway (поддавки): same moves, but a side that cannot move — every piece
+   * lost or blocked — wins. Fewer own pieces is good, kings are a liability
+   * (hard to give away, they capture everything), far-advanced men tend to
+   * turn into kings, and having few moves is close to winning.
+   */
+  const GW = { king: 180, adv: 0.5, mobLate: 6, mobEarly: 3 };
+  function evaluateGiveawayWhite(b) {
+    let s = 0, total = 0;
+    for (let sq = 0; sq < 32; sq++) {
+      const p = b[sq];
+      if (!p) continue;
+      total++;
+      if (p === 1) s -= 100 + ADV[7 - rowOf(sq)] * GW.adv;
+      else if (p === -1) s += 100 + ADV[rowOf(sq)] * GW.adv;
+      else if (p === 2) s -= GW.king;
+      else s += GW.king;
+    }
+    // mobility: the side with fewer moves is closer to being blocked, which wins
+    const wMob = countMoves(b, 1), bMob = countMoves(b, -1);
+    s += (bMob - wMob) * (total <= 12 ? GW.mobLate : GW.mobEarly);
+    return s;
+  }
+
+  function countMoves(b, side) {
+    let n = 0;
+    for (let sq = 0; sq < 32; sq++) {
+      const p = b[sq];
+      if (p * side <= 0) continue;
+      if (p === 1 || p === -1) {
+        const d0 = side > 0 ? 0 : 2;
+        for (let d = d0; d < d0 + 2; d++) { const r = RAYS[sq][d]; if (r.length && b[r[0]] === 0) n++; }
+      } else {
+        for (let d = 0; d < 4; d++) { const r = RAYS[sq][d]; if (r.length && b[r[0]] === 0) n += 2; }
+      }
+    }
+    return n;
+  }
+
   // ---------------- search ----------------
 
   const MATE = 30000;
@@ -292,6 +331,7 @@
 
   const MAX_PLY = 128;
   let B, side, h1, h2, nodes, deadline, stopped;
+  let giveaway = false, evalWhite = evaluateWhite, ttVariant = 'classic';
   const H1 = new Int32Array(1024), H2 = new Int32Array(1024), IRR = new Int32Array(1024);
   let sp = 0;
   const killers = Array.from({ length: MAX_PLY }, () => [null, null]);
@@ -364,13 +404,13 @@
     if (ply > 0 && isDrawByRule()) return 0;
 
     const moves = genMoves(B, side);
-    if (!moves.length) return -MATE + ply;
-    if (ply >= MAX_PLY - 1) return side * evaluateWhite(B);
+    if (!moves.length) return giveaway ? MATE - ply : -MATE + ply;
+    if (ply >= MAX_PLY - 1) return side * evalWhite(B);
 
     const forced = moves[0].caps.length > 0;
     if (depth <= 0 && !forced) {
       // quiet position: stand pat, but look one ply deeper if the opponent threatens a capture
-      const stand = side * evaluateWhite(B);
+      const stand = side * evalWhite(B);
       if (depth < 0 || !hasCapture(B, -side)) return stand;
       depth = 0; // children get depth -1: they resolve captures, then stop
     }
@@ -430,13 +470,17 @@
 
   /**
    * Find the best move.
-   * opts: { timeMs, maxDepth, noise, history: [[h1,h2,irreversible], ...] }
+   * opts: { variant: "classic" | "giveaway", timeMs, maxDepth, noise, history: [[h1,h2,irreversible], ...] }
    * history lists previous positions of the game (oldest first), used for repetition draws.
    */
   function think(board, toMove, opts = {}) {
     const timeMs = opts.timeMs ?? 1500;
     const maxDepth = opts.maxDepth ?? 64;
     const noise = opts.noise ?? 0;
+    const variant = opts.variant === 'giveaway' ? 'giveaway' : 'classic';
+    giveaway = variant === 'giveaway';
+    evalWhite = giveaway ? evaluateGiveawayWhite : evaluateWhite;
+    if (variant !== ttVariant) { ttK.fill(0); ttMF.fill(-1); ttVariant = variant; } // scores mean different things
 
     B = Int8Array.from(board);
     side = toMove;
@@ -450,7 +494,7 @@
     H1[sp] = h1; H2[sp] = h2; IRR[sp] = sp === 0 || opts.lastIrreversible ? sp : IRR[sp - 1]; sp++;
 
     const rootMoves = genMoves(B, side);
-    if (!rootMoves.length) return { move: null, score: -MATE, depth: 0 };
+    if (!rootMoves.length) return { move: null, score: giveaway ? MATE : -MATE, depth: 0 };
     if (rootMoves.length === 1) return { move: rootMoves[0], score: 0, depth: 0, forced: true };
 
     nodes = 0; stopped = false;
@@ -525,7 +569,7 @@
 
   const api = {
     SQ_RC, RC_SQ, sqName, nameToSq, initialBoard, genMoves, applyMove, moveNotation,
-    hashOf, evaluateWhite, think, perft, hasCapture, MATE,
+    hashOf, evaluateWhite, evaluateGiveawayWhite, GW, think, perft, hasCapture, MATE,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Engine = api;

@@ -26,8 +26,9 @@
 
   const cur = () => game.positions[game.positions.length - 1];
 
-  function newGame(human, level) {
-    game = { positions: [{ b: E.initialBoard(), s: 1, irr: true }], moves: [], human, level };
+  // variant: 'classic' or 'giveaway' (поддавки: whoever cannot move wins)
+  function newGame(human, level, variant = 'classic') {
+    game = { positions: [{ b: E.initialBoard(), s: 1, irr: true }], moves: [], human, level, variant };
     flipped = human < 0;
   }
 
@@ -42,7 +43,7 @@
 
   function result() {
     const p = cur();
-    if (!E.genMoves(p.b, p.s).length) return { winner: -p.s };
+    if (!E.genMoves(p.b, p.s).length) return { winner: game.variant === 'giveaway' ? p.s : -p.s };
     // draw rules: threefold repetition; 15 moves each with kings only and no captures
     const n = game.positions.length;
     let base = n - 1;
@@ -61,14 +62,14 @@
 
   function engineOpts(extra) {
     const hs = game.positions.slice(0, -1).map((q) => [...E.hashOf(q.b, q.s), q.irr ? 1 : 0]);
-    return { ...extra, history: hs, lastIrreversible: cur().irr };
+    return { ...extra, variant: game.variant, history: hs, lastIrreversible: cur().irr };
   }
 
   // ---------- persistence ----------
   function save() {
     try {
       localStorage.setItem(STORE, JSON.stringify({
-        human: game.human, level: game.level, flipped, moves: game.moves.map((m) => m.path),
+        human: game.human, level: game.level, variant: game.variant, flipped, moves: game.moves.map((m) => m.path),
       }));
     } catch (_) { /* private mode */ }
   }
@@ -77,7 +78,7 @@
     try {
       const d = JSON.parse(localStorage.getItem(STORE) || 'null');
       if (!d) return false;
-      newGame(d.human, d.level);
+      newGame(d.human, d.level, d.variant);
       for (const path of d.moves) {
         const p = cur();
         const m = E.genMoves(p.b, p.s).find((x) => x.path.join() === path.join());
@@ -204,6 +205,7 @@
     const b = cur().b;
     let w = 0, bl = 0;
     for (const p of b) { if (p > 0) w++; else if (p < 0) bl++; }
+    document.querySelector('h1').textContent = game.variant === 'giveaway' ? 'Поддавки' : 'Шашки';
     $('info').textContent = `${LEVELS[game.level].name} · вы играете ${game.human > 0 ? 'белыми' : 'чёрными'} · белых ${w}, чёрных ${bl}`;
 
     $('btnUndo').disabled = busy || !game.moves.some((_, i) => game.positions[i].s === game.human);
@@ -351,7 +353,7 @@
   let wid = 0;
   function startWorker() {
     try {
-      worker = new Worker('worker.js');
+      worker = new Worker('worker.js?v=2');
       worker.onmessage = (e) => {
         const cb = pending.get(e.data.id);
         pending.delete(e.data.id);
@@ -389,6 +391,7 @@
     const dlg = $('newDialog');
     dlg.querySelector(`input[name=color][value="${game.human}"]`).checked = true;
     dlg.querySelector(`input[name=level][value="${game.level}"]`).checked = true;
+    dlg.querySelector(`input[name=variant][value="${game.variant}"]`).checked = true;
     dlg.showModal();
   });
 
@@ -397,7 +400,7 @@
     if (dlg.returnValue !== 'ok') return;
     const f = dlg.querySelector('form');
     cancelThinking();
-    newGame(+f.color.value, +f.level.value);
+    newGame(+f.color.value, +f.level.value, f.variant.value);
     sel = null; hint = null;
     buildBoard();
     save();
