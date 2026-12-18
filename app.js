@@ -231,7 +231,7 @@
 
   const moveText = (m) => m.path.map(E.sqName).join(m.caps.length ? ':' : '-');
 
-  function renderMoves() {
+  function renderMoves(follow = true) {
     const ol = $('moves');
     ol.innerHTML = '';
     for (let i = 0; i < game.moves.length; i += 2) {
@@ -250,6 +250,7 @@
       }
       ol.appendChild(li);
     }
+    if (!follow) return;
     const c = review.on && ol.querySelector('.cur');
     if (c) c.scrollIntoView({ block: 'nearest' });
     else if (!review.on) ol.scrollTop = ol.scrollHeight;
@@ -533,10 +534,19 @@
       } else {
         const r = await ask(p, engineOpts({ timeMs: ANALYSIS_MS, multi: true }, i));
         if (token !== review.token || !review.on) return;
-        A[i] = { ev: p.s * r.score, scores: r.scores || [] };
+        A[i] = { ev: r.depth ? p.s * r.score : null, scores: r.scores || [] };
       }
       // the moves list gains marks as verdicts arrive; the board stays as it is
-      if (review.on) { renderReview(); renderMoves(); drawArrows(); }
+      if (review.on) {
+        // Follow a visible selection, but let the user scroll away while we think.
+        const list = $('moves');
+        const selected = list.querySelector('.cur')?.getBoundingClientRect();
+        const bounds = list.getBoundingClientRect();
+        const follow = selected && selected.top < bounds.bottom && selected.bottom > bounds.top;
+        renderReview();
+        renderMoves(!!follow);
+        drawArrows();
+      }
     }
     review.running = false;
     if (review.on) renderReview();
@@ -653,9 +663,10 @@
     const a = game.analysis[review.idx];
     const bar = $('evalbar');
     bar.classList.toggle('flip', flipped);
-    bar.classList.toggle('pending', !a);
-    if (a) bar.querySelector('.fill').style.height = (winProb(a.ev) * 100).toFixed(1) + '%';
-    bar.title = a ? fmtEval(a.ev) : '';
+    const ready = a && a.ev !== null;
+    bar.classList.toggle('pending', !ready);
+    bar.querySelector('.fill').style.height = ready ? (winProb(a.ev) * 100).toFixed(1) + '%' : '';
+    bar.title = ready ? fmtEval(a.ev) : '';
   }
 
   function renderCands() {
@@ -663,6 +674,7 @@
     box.innerHTML = '';
     const a = game.analysis[review.idx];
     if (!a) return;
+    if (a.ev === null) { box.textContent = 'Нет оценки'; return; }
     if (!a.scores.length) { box.textContent = 'Оценка ' + fmtEval(a.ev); return; }
     const head = document.createElement('span');
     head.className = 'rv-ev';
@@ -691,14 +703,13 @@
     const W = Math.max(1, n);
     svg.setAttribute('viewBox', `0 0 ${W} 100`);
     const A = game.analysis;
-    let d = `M0 100`;
-    let last = 0;
-    for (let i = 0; i <= n; i++) {
-      if (!A[i]) break;
+    let d = '';
+    for (let i = 0; i <= n && A[i]; i++) {
+      if (A[i].ev === null) continue;
+      if (!i || A[i - 1].ev === null) d += `M${i} 100`;
       d += ` L${i} ${(100 - winProb(A[i].ev) * 100).toFixed(1)}`;
-      last = i;
+      if (!A[i + 1] || A[i + 1].ev === null) d += ` L${i} 100 Z`;
     }
-    d += ` L${last} 100 Z`;
     let marks = '';
     for (let j = 0; j < game.moves.length; j++) {
       const v = verdict(j);
