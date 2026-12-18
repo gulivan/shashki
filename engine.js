@@ -335,7 +335,7 @@
 
   const MAX_PLY = 128;
   let B, side, h1, h2, nodes, deadline, stopped;
-  let giveaway = false, evalWhite = evaluateWhite, ttVariant = 'classic';
+  let multi = false, giveaway = false, evalWhite = evaluateWhite, ttVariant = 'classic';
   const H1 = new Int32Array(1024), H2 = new Int32Array(1024), IRR = new Int32Array(1024);
   let sp = 0;
   const killers = Array.from({ length: MAX_PLY }, () => [null, null]);
@@ -378,7 +378,11 @@
   function isDrawByRule() {
     const cur = sp - 1, base = IRR[cur];
     if (cur - base >= 30) return true; // 15 moves of kings only, no captures
-    for (let i = cur - 2; i >= base; i -= 2) if (H1[i] === h1 && H2[i] === h2) return true;
+    // Review must distinguish a second occurrence from a claimable draw.
+    // Keep the existing cycle shortcut in ordinary play.
+    let needed = multi ? 2 : 1;
+    for (let i = cur - 2; i >= base; i -= 2)
+      if (H1[i] === h1 && H2[i] === h2 && --needed === 0) return true;
     return false;
   }
 
@@ -599,16 +603,19 @@
    * opts: { variant: "classic" | "giveaway", timeMs, maxDepth, noise, multi, history: [[h1,h2,irreversible], ...] }
    * multi: score every root move with a full window (for game analysis); the result gets
    * `scores`: [{ m, s }] best first, all from the last completed iteration.
+   * Ignores noise. An empty list means no moves or no completed iteration.
    * history lists previous positions of the game (oldest first), used for repetition draws.
    */
   function think(board, toMove, opts = {}) {
     const timeMs = opts.timeMs ?? 1500;
     const maxDepth = opts.maxDepth ?? 64;
-    const noise = opts.noise ?? 0;
+    multi = !!opts.multi;
+    const noise = multi ? 0 : opts.noise ?? 0;
     const variant = opts.variant === 'giveaway' ? 'giveaway' : 'classic';
     giveaway = variant === 'giveaway';
     evalWhite = giveaway ? evaluateGiveawayWhite : evaluateWhite;
-    if (variant !== ttVariant) { ttK.fill(0); ttMF.fill(-1); ttVariant = variant; } // scores mean different things
+    const mode = multi ? variant + '-review' : variant;
+    if (mode !== ttVariant) { ttK.fill(0); ttMF.fill(-1); ttVariant = mode; } // evaluation or draw rules changed
 
     B = Int8Array.from(board);
     side = toMove;
@@ -622,8 +629,11 @@
     H1[sp] = h1; H2[sp] = h2; IRR[sp] = sp === 0 || opts.lastIrreversible ? sp : IRR[sp - 1]; sp++;
 
     const rootMoves = genMoves(B, side);
-    if (!rootMoves.length) return { move: null, score: giveaway ? MATE : -MATE, depth: 0 };
-    const multi = !!opts.multi;
+    if (!rootMoves.length) {
+      const result = { move: null, score: giveaway ? MATE : -MATE, depth: 0 };
+      if (multi) result.scores = [];
+      return result;
+    }
     if (rootMoves.length === 1 && !multi) return { move: rootMoves[0], score: 0, depth: 0, forced: true };
 
     nodes = 0; stopped = false;
@@ -656,7 +666,7 @@
       if (tf >= 0 && depth === 1) orderMoves(rootMoves, 0, tf, tt, tm);
 
       let iterBest = null, iterScore = -Infinity;
-      const iterScores = [];
+      const iterScores = multi ? [] : null;
       for (let i = 0; i < rootMoves.length; i++) {
         const m = rootMoves[i];
         make(m);
@@ -668,14 +678,16 @@
         }
         unmake(m);
         if (stopped) break;
-        iterScores.push({ m, s });
+        if (multi) iterScores.push({ m, s });
         if (s > iterScore) { iterScore = s; iterBest = m; }
         if (s > alpha) alpha = s;
       }
       if (multi) {
         // only a complete iteration gives comparable scores for every move
-        if (stopped && scores) break;
-        if (!stopped) { scores = iterScores.sort((a, b) => b.s - a.s); bestMove = scores[0].m; bestScore = scores[0].s; }
+        if (stopped) break;
+        scores = iterScores.sort((a, b) => b.s - a.s);
+        bestMove = scores[0].m;
+        bestScore = scores[0].s;
       } else if (iterBest) {
         // a partially searched iteration is still usable: its first move was the previous best
         bestMove = iterBest; bestScore = iterScore;
@@ -686,8 +698,9 @@
       // don't start an iteration we likely can't finish
       if (Date.now() - startT > timeMs * 0.55) break;
     }
-    if (multi && !scores) scores = rootMoves.map((m) => ({ m, s: 0 }));
-    return { move: bestMove, score: bestScore, depth: done, nodes, scores };
+    const result = { move: bestMove, score: bestScore, depth: done, nodes };
+    if (multi) result.scores = scores || [];
+    return result;
   }
 
   // perft for tests

@@ -77,4 +77,37 @@ const mobile = pos(['c3'], ['h6']);
 assert.ok(E.evaluateGiveawayWhite(mobile) > 0);
 assert.strictEqual(E.evaluateGiveawayWhite(mobile), -E.evaluateGiveawayWhite(pos(['a3'], ['f6'])));
 
+// Analysis evaluates even the only legal move, from the mover's perspective.
+for (const variant of ['classic', 'giveaway']) {
+  const b = pos(['c3'], ['d4']);
+  const a = E.think(b, 1, { variant, multi: true, noise: 90, maxDepth: 2 });
+  assert.strictEqual(a.scores.length, 1);
+  assert.strictEqual(a.scores[0].s, variant === 'classic' ? E.MATE - 1 : -E.MATE + 1);
+  assert.strictEqual(a.score, a.scores[0].s);
+  assert.ok(E.think(b, 1, { variant }).forced);
+  const start = E.initialBoard();
+  const review = E.think(start, 1, { variant, multi: true, maxDepth: 3 });
+  assert.deepStrictEqual(names(review.scores.map(x => x.m)), names(E.genMoves(start, 1)));
+  assert.strictEqual(review.move, review.scores[0].m);
+  assert.ok(review.scores.every((x, i, a) => !i || a[i - 1].s >= x.s));
+  assert.deepStrictEqual(E.think(start, 1, { variant, multi: true, maxDepth: 0 }).scores, []);
+  assert.ok(!('scores' in E.think(start, 1, { variant, maxDepth: 2 })));
+}
+
+// A four-ply king cycle from a played game. Only the second return draws.
+const cycle = pos(['d6', 'd2'], ['g7', 'f6', 'g5'], ['b8'], ['g1']);
+const history = [];
+for (let i = 0; i < 8; i++) {
+  const side = i % 2 ? 1 : -1;
+  const path = ['g1-a7', 'b8-c7', 'a7-g1', 'c7-b8'][i % 4];
+  const move = E.genMoves(cycle, side).find(m => E.moveNotation(m) === path);
+  if (i % 4 === 3) {
+    const a = E.think(cycle, side, { history, multi: true, maxDepth: 1 });
+    const score = a.scores.find(x => E.moveNotation(x.m) === path).s;
+    assert.strictEqual(score === 0, i === 7);
+  }
+  history.push([...E.hashOf(cycle, side), !i]);
+  E.applyMove(cycle, move);
+}
+
 console.log('rules ok');
