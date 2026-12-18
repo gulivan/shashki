@@ -23,12 +23,17 @@
   let hint = null;
   let reqId = 0;
   let pieceEls = new Map();
+  let thinking = false; // the computer is searching for its move (undo may interrupt it)
+  // post-game review: idx is the position on the board, cand a candidate move to show
+  const review = { on: false, idx: 0, cand: -1, running: false, token: 0 };
 
   const cur = () => game.positions[game.positions.length - 1];
+  const shown = () => (review.on ? game.positions[review.idx] : cur());
 
   // variant: 'classic' or 'giveaway' (поддавки: whoever cannot move wins)
   function newGame(human, level, variant = 'classic') {
-    game = { positions: [{ b: E.initialBoard(), s: 1, irr: true }], moves: [], human, level, variant };
+    // analysis[i]: engine verdict for positions[i], filled by the review
+    game = { positions: [{ b: E.initialBoard(), s: 1, irr: true }], moves: [], human, level, variant, analysis: [] };
     flipped = human < 0;
   }
 
@@ -42,10 +47,15 @@
   }
 
   function result() {
-    const p = cur();
+    return resultAt(game.positions.length - 1);
+  }
+
+  // game result at positions[at], or null while the game goes on
+  function resultAt(at) {
+    const p = game.positions[at];
     if (!E.genMoves(p.b, p.s).length) return { winner: game.variant === 'giveaway' ? p.s : -p.s };
     // draw rules: threefold repetition; 15 moves each with kings only and no captures
-    const n = game.positions.length;
+    const n = at + 1;
     let base = n - 1;
     while (base > 0 && !game.positions[base].irr) base--;
     if (n - 1 - base >= 30) return { draw: '15 ходов дамками без взятий' };
@@ -60,9 +70,9 @@
     return null;
   }
 
-  function engineOpts(extra) {
-    const hs = game.positions.slice(0, -1).map((q) => [...E.hashOf(q.b, q.s), q.irr ? 1 : 0]);
-    return { ...extra, variant: game.variant, history: hs, lastIrreversible: cur().irr };
+  function engineOpts(extra, at = game.positions.length - 1) {
+    const hs = game.positions.slice(0, at).map((q) => [...E.hashOf(q.b, q.s), q.irr ? 1 : 0]);
+    return { ...extra, variant: game.variant, history: hs, lastIrreversible: game.positions[at].irr };
   }
 
   // ---------- persistence ----------
@@ -113,6 +123,7 @@
         if (dark) d.dataset.sq = E.RC_SQ[r * 8 + c];
         boardEl.appendChild(d);
       }
+    boardEl.insertAdjacentHTML('beforeend', ARROWS_SVG);
     const wrap = boardEl.parentElement;
     wrap.querySelectorAll('.coord').forEach((x) => x.remove());
     for (let i = 0; i < 8; i++) {
@@ -128,7 +139,7 @@
       }
       for (const edge of ['left', 'right']) {
         const rk = document.createElement('div');
-        rk.className = 'coord rank';
+        rk.className = 'coord rank' + (edge === 'left' ? ' left' : '');
         rk.textContent = rank;
         rk.style.top = `calc(24px + var(--sq) * ${i})`;
         rk.style[edge] = '0';
@@ -144,7 +155,7 @@
   function renderPieces() {
     boardEl.querySelectorAll('.piece').forEach((x) => x.remove());
     pieceEls = new Map();
-    const b = cur().b;
+    const b = shown().b;
     for (let sq = 0; sq < 32; sq++) {
       const p = b[sq];
       if (!p) continue;
@@ -160,8 +171,10 @@
   function renderMarks() {
     boardEl.querySelectorAll('.sq').forEach((x) => x.classList.remove('last', 'target', 'cap', 'hintto'));
     pieceEls.forEach((el) => el.classList.remove('sel', 'can', 'hint'));
-    const last = game.moves[game.moves.length - 1];
+    const last = game.moves[(review.on ? review.idx : game.moves.length) - 1];
     if (last) for (const sq of [last.from, last.to]) sqEl(sq).classList.add('last');
+    drawArrows();
+    if (review.on) return;
 
     const res = result();
     if (busy || res || cur().s !== game.human) return;
@@ -208,9 +221,15 @@
     document.querySelector('h1').textContent = game.variant === 'giveaway' ? 'Поддавки' : 'Шашки';
     $('info').textContent = `${LEVELS[game.level].name} · вы играете ${game.human > 0 ? 'белыми' : 'чёрными'} · белых ${w}, чёрных ${bl}`;
 
-    $('btnUndo').disabled = busy || !game.moves.some((_, i) => game.positions[i].s === game.human);
-    $('btnHint').disabled = busy || !!res || cur().s !== game.human;
+    // undo may interrupt the computer's thinking, not an animation
+    $('btnUndo').disabled = (busy && !thinking) || !game.moves.some((_, i) => game.positions[i].s === game.human);
+    const hb = $('btnHint');
+    hb.textContent = res ? 'Разбор партии' : 'Подсказка';
+    hb.classList.toggle('accent', !!res);
+    hb.disabled = res ? busy || !game.moves.length : busy || cur().s !== game.human;
   }
+
+  const moveText = (m) => m.path.map(E.sqName).join(m.caps.length ? ':' : '-');
 
   function renderMoves() {
     const ol = $('moves');
@@ -218,20 +237,31 @@
     for (let i = 0; i < game.moves.length; i += 2) {
       const li = document.createElement('li');
       li.dataset.n = i / 2 + 1;
-      for (const m of game.moves.slice(i, i + 2)) {
+      for (let j = i; j < Math.min(i + 2, game.moves.length); j++) {
         const s = document.createElement('span');
-        s.textContent = m.path.map(E.sqName).join(m.caps.length ? ':' : '-');
+        s.textContent = moveText(game.moves[j]);
+        s.dataset.ply = j;
+        if (review.on) {
+          const v = verdict(j);
+          if (v && v.sym) { s.dataset.sym = v.sym; s.classList.add('v-' + v.key); }
+          if (j === review.idx - 1) s.classList.add('cur');
+        }
         li.appendChild(s);
       }
       ol.appendChild(li);
     }
-    ol.scrollTop = ol.scrollHeight;
+    const c = review.on && ol.querySelector('.cur');
+    if (c) c.scrollIntoView({ block: 'nearest' });
+    else if (!review.on) ol.scrollTop = ol.scrollHeight;
+    else if (review.idx === 0) ol.scrollTop = 0;
   }
 
   function renderAll() {
+    document.querySelector('.app').classList.toggle('reviewing', review.on);
     renderPieces();
     renderMarks();
-    renderStatus();
+    if (review.on) renderReview();
+    else renderStatus();
     renderMoves();
   }
 
@@ -252,7 +282,7 @@
   }
 
   function onTap(sq) {
-    if (busy || result() || cur().s !== game.human) return;
+    if (review.on || busy || result() || cur().s !== game.human) return;
     const moves = legal();
     const b = cur().b;
 
@@ -332,8 +362,9 @@
   }
 
   function maybeAI() {
-    if (result() || cur().s === game.human) return;
+    if (review.on || result() || cur().s === game.human) return;
     busy = true;
+    thinking = true;
     renderStatus();
     const id = ++reqId;
     const started = Date.now();
@@ -344,6 +375,7 @@
       if (id !== reqId) return;
       const m = E.genMoves(p.b, p.s).find((x) => x.path.join() === r.move.path.join());
       busy = false;
+      thinking = false;
       play(m);
     });
   }
@@ -354,7 +386,7 @@
   let wid = 0;
   function startWorker() {
     try {
-      worker = new Worker('worker.js?v=4');
+      worker = new Worker('worker.js?v=5');
       worker.onmessage = (e) => {
         const cb = pending.get(e.data.id);
         pending.delete(e.data.id);
@@ -385,7 +417,313 @@
       startWorker();
     }
     busy = false;
+    thinking = false;
+    review.running = false;
+    review.token++;
   }
+
+  // ---------- post-game review ----------
+  const ANALYSIS_MS = 350; // per position
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const ARROWS_SVG = `<svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"><defs>
+    <marker id="ahBest" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3" markerHeight="3" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5fd068"/></marker>
+    <marker id="ahCand" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3" markerHeight="3" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6fd3ff"/></marker>
+  </defs><g></g></svg>`;
+
+  // scores are in "men" (100) for classic; giveaway evals swing wider
+  const scale = () => (game.variant === 'giveaway' ? 200 : 130);
+  const isMate = (s) => Math.abs(s) > E.MATE - 500;
+  // chance to win for the side the score belongs to
+  function winProb(s) {
+    if (isMate(s)) return s > 0 ? 1 : 0;
+    return 1 / (1 + Math.exp(-s / scale()));
+  }
+  function fmtEval(s) {
+    if (isMate(s)) {
+      const moves = Math.ceil((E.MATE - Math.abs(s)) / 2);
+      return (s > 0 ? '+' : '−') + (moves ? '#' + moves : '#');
+    }
+    const v = Math.round(s / 10) / 10;
+    return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', ',');
+  }
+  const samePath = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+  const VERDICTS = {
+    forced: { key: 'forced', name: 'Единственный ход' },
+    best: { key: 'best', name: 'Лучший ход' },
+    good: { key: 'good', name: 'Хороший ход' },
+    inacc: { key: 'inacc', name: 'Неточность', sym: '?!' },
+    mist: { key: 'mist', name: 'Ошибка', sym: '?' },
+    blun: { key: 'blun', name: 'Зевок', sym: '??' },
+  };
+
+  // how good was game.moves[j], judged from the analysis of the position before it
+  function verdict(j) {
+    const a = game.analysis[j];
+    if (!a || !a.scores || !a.scores.length) return null;
+    const played = a.scores.find((x) => samePath(x.path, game.moves[j].path));
+    if (!played) return null;
+    const best = a.scores[0];
+    const drop = Math.max(0, winProb(best.s) - winProb(played.s));
+    let v;
+    if (a.scores.length === 1) v = VERDICTS.forced;
+    else if (played === best || played.s >= best.s) v = VERDICTS.best;
+    else if (drop < 0.06) v = VERDICTS.good;
+    else if (drop < 0.12) v = VERDICTS.inacc;
+    else if (drop < 0.18) v = VERDICTS.mist;
+    else v = VERDICTS.blun;
+    return { ...v, drop, best: v === VERDICTS.best || v === VERDICTS.forced ? null : best };
+  }
+
+  // lichess-style accuracy per side, from the drop in winning chances of each move
+  function accuracy(side) {
+    let sum = 0, n = 0;
+    for (let j = 0; j < game.moves.length; j++) {
+      if (game.positions[j].s !== side) continue;
+      const v = verdict(j);
+      if (!v || v.key === 'forced') continue;
+      sum += Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * v.drop * 100) - 3.1669));
+      n++;
+    }
+    return n ? Math.round(sum / n) : null;
+  }
+
+  function openReview() {
+    review.on = true;
+    review.idx = game.positions.length - 1;
+    review.cand = -1;
+    sel = null; hint = null;
+    renderAll();
+    runAnalysis();
+  }
+
+  function closeReview() {
+    if (review.running) cancelThinking();
+    review.on = false;
+    renderAll();
+  }
+
+  async function runAnalysis() {
+    if (review.running) return;
+    review.running = true;
+    const token = review.token;
+    const A = game.analysis;
+    for (let i = 0; i < game.positions.length; i++) {
+      if (A[i]) continue;
+      const p = game.positions[i];
+      const res = resultAt(i);
+      if (res) {
+        A[i] = { ev: res.draw ? 0 : res.winner * E.MATE, scores: [] };
+      } else {
+        const r = await ask(p, engineOpts({ timeMs: ANALYSIS_MS, multi: true }, i));
+        if (token !== review.token || !review.on) return;
+        A[i] = { ev: p.s * r.score, scores: r.scores || [] };
+      }
+      // the moves list gains marks as verdicts arrive; the board stays as it is
+      if (review.on) { renderReview(); renderMoves(); drawArrows(); }
+    }
+    review.running = false;
+    if (review.on) renderReview();
+  }
+
+  function goTo(idx, animateStep = true) {
+    idx = Math.max(0, Math.min(game.positions.length - 1, idx));
+    if (idx === review.idx) return;
+    const step = idx === review.idx + 1 && animateStep;
+    const from = review.idx;
+    review.idx = idx;
+    review.cand = -1;
+    const nav = ++goTo.token;
+    if (step) {
+      // slide the piece along its path, then settle on the new position
+      boardEl.querySelectorAll('.sq').forEach((x) => x.classList.remove('last'));
+      clearArrows();
+      animate(game.moves[from]).then(() => { if (nav === goTo.token) renderAll(); });
+      renderReview();
+      renderMoves();
+    } else renderAll();
+  }
+  goTo.token = 0;
+
+  function clearArrows() {
+    const g = boardEl.querySelector('.arrows g');
+    if (g) g.innerHTML = '';
+  }
+
+  function arrow(g, path, kind) {
+    const pts = path.map((sq) => { const [r, c] = view(sq); return [c + 0.5, r + 0.5]; });
+    // stop short of the target centre so the head sits on the square
+    const [x1, y1] = pts[pts.length - 2], [x2, y2] = pts[pts.length - 1];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    pts[pts.length - 1] = [x2 - ((x2 - x1) / len) * 0.25, y2 - ((y2 - y1) / len) * 0.25];
+    const pl = document.createElementNS(SVGNS, 'polyline');
+    pl.setAttribute('points', pts.map((p) => p.join(',')).join(' '));
+    pl.setAttribute('class', 'arrow ' + kind);
+    pl.setAttribute('marker-end', `url(#${kind === 'best' ? 'ahBest' : 'ahCand'})`);
+    g.appendChild(pl);
+  }
+
+  function drawArrows() {
+    clearArrows();
+    if (!review.on) return;
+    const g = boardEl.querySelector('.arrows g');
+    if (!g) return;
+    const a = game.analysis[review.idx];
+    if (review.cand >= 0 && a && a.scores[review.cand]) { arrow(g, a.scores[review.cand].path, 'cand'); return; }
+    // after a weaker move, show what was better from the position before it
+    if (review.idx > 0) {
+      const v = verdict(review.idx - 1);
+      if (v && v.best && v.sym) arrow(g, v.best.path, 'best');
+    }
+  }
+
+  function renderReview() {
+    const n = game.positions.length - 1;
+    const idx = review.idx;
+    const done = game.analysis.filter(Boolean).length;
+
+    // status: the move that led here and how good it was
+    statusEl.className = 'status rv';
+    statusEl.innerHTML = '';
+    const line = document.createElement('div');
+    const sub = document.createElement('div');
+    sub.className = 'rv-sub';
+    if (idx === 0) line.textContent = 'Начальная позиция';
+    else {
+      const j = idx - 1, m = game.moves[j];
+      const num = Math.floor(j / 2) + 1 + (game.positions[j].s > 0 ? '. ' : '… ');
+      const v = verdict(j);
+      line.textContent = num + moveText(m) + (v && v.sym ? ' ' + v.sym : '');
+      if (v) {
+        const tag = document.createElement('span');
+        tag.className = 'rv-tag v-' + v.key;
+        tag.textContent = v.name;
+        line.append(' ', tag);
+        if (v.best && v.sym) sub.textContent = 'Лучше было ' + moveText(v.best);
+      } else if (review.running) sub.textContent = 'Считаю…';
+    }
+    const res = resultAt(idx);
+    if (res) {
+      sub.textContent = (sub.textContent ? sub.textContent + ' · ' : '') +
+        (res.draw ? 'Ничья' : res.winner === game.human ? 'Вы победили' : 'Компьютер победил');
+    }
+    statusEl.append(line, sub);
+
+    // summary: progress, then accuracy of both sides
+    const sum = $('rvSummary');
+    if (done < n + 1) sum.textContent = `Анализ партии… ${Math.floor((done / (n + 1)) * 100)}%`;
+    else {
+      const me = accuracy(game.human), ai = accuracy(-game.human);
+      const count = (side, key) => game.moves.filter((_, j) => game.positions[j].s === side && verdict(j)?.key === key).length;
+      const errs = (side) => {
+        const parts = [['blun', '??'], ['mist', '?'], ['inacc', '?!']]
+          .map(([k, sym]) => { const c = count(side, k); return c ? c + sym : ''; }).filter(Boolean);
+        return parts.length ? ' (' + parts.join(' ') + ')' : '';
+      };
+      sum.textContent = `Точность: вы ${me ?? '—'}%${errs(game.human)} · компьютер ${ai ?? '—'}%${errs(-game.human)}`;
+    }
+
+    renderGraph();
+    renderEvalBar();
+    renderCands();
+    $('btnPrev').disabled = idx === 0;
+    $('btnNext').disabled = idx === n;
+    $('btnFrom').disabled = !!res;
+  }
+
+  function renderEvalBar() {
+    const a = game.analysis[review.idx];
+    const bar = $('evalbar');
+    bar.classList.toggle('flip', flipped);
+    bar.classList.toggle('pending', !a);
+    if (a) bar.querySelector('.fill').style.height = (winProb(a.ev) * 100).toFixed(1) + '%';
+    bar.title = a ? fmtEval(a.ev) : '';
+  }
+
+  function renderCands() {
+    const box = $('rvCands');
+    box.innerHTML = '';
+    const a = game.analysis[review.idx];
+    if (!a) return;
+    if (!a.scores.length) { box.textContent = 'Оценка ' + fmtEval(a.ev); return; }
+    const head = document.createElement('span');
+    head.className = 'rv-ev';
+    head.textContent = 'Оценка ' + fmtEval(a.ev);
+    box.appendChild(head);
+    const side = game.positions[review.idx].s;
+    a.scores.slice(0, 3).forEach((x, i) => {
+      const b = document.createElement('button');
+      b.className = 'cand' + (i === review.cand ? ' on' : '');
+      b.innerHTML = `<b></b> <small></small>`;
+      b.firstChild.textContent = x.path.map(E.sqName).join(x.caps.length ? ':' : '-');
+      b.lastChild.textContent = fmtEval(side * x.s);
+      b.addEventListener('click', () => {
+        review.cand = review.cand === i ? -1 : i;
+        renderCands();
+        drawArrows();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  // white's winning chances across the game; tap to jump to a move
+  function renderGraph() {
+    const svg = $('graph');
+    const n = game.positions.length - 1;
+    const W = Math.max(1, n);
+    svg.setAttribute('viewBox', `0 0 ${W} 100`);
+    const A = game.analysis;
+    let d = `M0 100`;
+    let last = 0;
+    for (let i = 0; i <= n; i++) {
+      if (!A[i]) break;
+      d += ` L${i} ${(100 - winProb(A[i].ev) * 100).toFixed(1)}`;
+      last = i;
+    }
+    d += ` L${last} 100 Z`;
+    let marks = '';
+    for (let j = 0; j < game.moves.length; j++) {
+      const v = verdict(j);
+      if (v && (v.key === 'mist' || v.key === 'blun'))
+        marks += `<line class="mk v-${v.key}" x1="${j + 1}" x2="${j + 1}" y1="0" y2="100"/>`;
+    }
+    svg.innerHTML = `<line class="mid" x1="0" x2="${W}" y1="50" y2="50"/>` +
+      (A[0] ? `<path class="area" d="${d}"/>` : '') + marks +
+      `<line class="now" x1="${review.idx}" x2="${review.idx}" y1="0" y2="100"/>`;
+  }
+
+  $('graph').addEventListener('click', (e) => {
+    const r = $('graph').getBoundingClientRect();
+    const n = game.positions.length - 1;
+    goTo(Math.round(((e.clientX - r.left) / r.width) * n), false);
+  });
+  $('moves').addEventListener('click', (e) => {
+    const s = e.target.closest('span[data-ply]');
+    if (review.on && s) goTo(+s.dataset.ply + 1, false);
+  });
+  $('btnPrev').addEventListener('click', () => goTo(review.idx - 1));
+  $('btnNext').addEventListener('click', () => goTo(review.idx + 1));
+  $('btnExit').addEventListener('click', closeReview);
+  // continue the game from the position on the board
+  $('btnFrom').addEventListener('click', () => {
+    if (resultAt(review.idx)) return;
+    if (review.running) cancelThinking();
+    const k = review.idx;
+    game.positions.length = k + 1;
+    game.moves.length = k;
+    game.analysis.length = Math.min(game.analysis.length, k + 1);
+    review.on = false;
+    save();
+    renderAll();
+    maybeAI();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!review.on || document.querySelector('dialog[open]')) return;
+    if (e.key === 'ArrowLeft') goTo(review.idx - 1);
+    else if (e.key === 'ArrowRight') goTo(review.idx + 1);
+    else if (e.key === 'Home') goTo(0, false);
+    else if (e.key === 'End') goTo(game.positions.length - 1, false);
+  });
 
   // ---------- buttons ----------
   $('btnNew').addEventListener('click', () => {
@@ -402,6 +740,7 @@
     const f = dlg.querySelector('form');
     cancelThinking();
     newGame(+f.color.value, +f.level.value, f.variant.value);
+    review.on = false;
     sel = null; hint = null;
     buildBoard();
     save();
@@ -410,13 +749,14 @@
   });
 
   $('btnUndo').addEventListener('click', () => {
-    if (busy) return;
+    if (busy && !thinking) return;
     cancelThinking();
     // take back to the player's previous turn
     do {
       game.moves.pop();
       game.positions.pop();
     } while (game.positions.length > 1 && cur().s !== game.human);
+    game.analysis.length = Math.min(game.analysis.length, game.positions.length);
     sel = null; hint = null;
     save();
     renderAll();
@@ -424,6 +764,7 @@
   });
 
   $('btnHint').addEventListener('click', () => {
+    if (!busy && result()) { openReview(); return; }
     if (busy || result() || cur().s !== game.human) return;
     busy = true;
     sel = null;

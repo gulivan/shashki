@@ -207,6 +207,66 @@ button.primary { background: var(--accent); color: #2b1d14; border-color: var(--
 .moves li { padding: 3px 0; }
 .moves li span { display: inline-block; min-width: 92px; }
 
+/* ---------- review ---------- */
+
+/* only the move list gives way when the panel is short */
+.panel > :not(.moves) { flex-shrink: 0; }
+.app:not(.reviewing) .review-only { display: none; }
+.app.reviewing .play-only { display: none; }
+.app.reviewing .coord.rank.left { display: none; }
+
+button.accent { border: 2px solid var(--accent); background: #5d412d; }
+
+.arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+.arrow { fill: none; stroke-width: 0.16; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+.arrow.best { stroke: #5fd068; }
+.arrow.cand { stroke: #6fd3ff; }
+
+.evalbar {
+  position: absolute;
+  left: 6px;
+  top: 24px;
+  width: 11px;
+  height: var(--size);
+  border-radius: 3px;
+  background: #15100c;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column-reverse; /* white grows from White's side of the board */
+}
+.evalbar.flip { flex-direction: column; }
+.evalbar .fill { height: 50%; background: #f4ead6; transition: height 0.35s ease; }
+.evalbar.pending .fill { opacity: 0.4; }
+
+.status.rv { font-size: 18px; min-height: 0; }
+.rv-sub { font-size: 15px; font-weight: 500; color: var(--muted); min-height: 1.3em; }
+.rv-tag { font-size: 15px; padding: 1px 8px; border-radius: 6px; background: #4c3526; vertical-align: 2px; }
+
+.v-best, .v-forced, .v-good { color: #8fd694; }
+.v-inacc { color: #f2d25c; }
+.v-mist { color: #f5a04a; }
+.v-blun { color: #ff6b5e; }
+
+.review { display: flex; flex-direction: column; gap: 8px; }
+.rv-summary { font-size: 14px; color: var(--muted); }
+.graph { width: 100%; height: 54px; display: block; border-radius: 6px; background: #15100c; cursor: pointer; }
+.graph .area { fill: #efe3cc; }
+.graph .mid { stroke: #6b4c35; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.graph .now { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.graph .mk { stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: 0.8; }
+.graph .mk.v-mist { stroke: #f5a04a; }
+.graph .mk.v-blun { stroke: #ff6b5e; }
+
+.rv-cands { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 15px; min-height: 36px; }
+.rv-ev { color: var(--muted); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.cand { min-height: 36px; padding: 4px 10px; font-size: 15px; font-weight: 500; border-radius: 8px; }
+.cand small { color: var(--muted); font-size: 13px; }
+.cand.on { border-color: #6fd3ff; }
+
+.app.reviewing .moves span { cursor: pointer; border-radius: 4px; }
+.moves span[data-sym]::after { content: " " attr(data-sym); font-weight: 700; }
+.moves span.cur { background: #5d412d; outline: 2px solid var(--accent); }
+
 /* ---------- dialog ---------- */
 
 dialog {

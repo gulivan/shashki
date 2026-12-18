@@ -12,24 +12,36 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" href="icon-192.png">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <div class="app">
     <main>
       <div class="board-wrap">
         <div id="board" class="board"></div>
+        <div class="evalbar review-only" id="evalbar"><div class="fill"></div></div>
       </div>
       <aside class="panel">
         <h1>Шашки</h1>
         <div id="status" class="status"></div>
-        <div class="buttons">
+        <div class="buttons play-only">
           <button id="btnNew" class="primary">Новая игра</button>
           <button id="btnUndo">Вернуть ход</button>
           <button id="btnHint">Подсказка</button>
           <button id="btnFlip">Повернуть доску</button>
         </div>
-        <div class="info" id="info"></div>
+        <div class="buttons review-only">
+          <button id="btnPrev" aria-label="Предыдущий ход">◀</button>
+          <button id="btnNext" aria-label="Следующий ход">▶</button>
+          <button id="btnFrom" class="primary">Играть отсюда</button>
+          <button id="btnExit">Выйти</button>
+        </div>
+        <div class="info play-only" id="info"></div>
+        <div class="review review-only">
+          <div class="rv-summary" id="rvSummary"></div>
+          <svg class="graph" id="graph" preserveAspectRatio="none"></svg>
+          <div class="rv-cands" id="rvCands"></div>
+        </div>
         <ol id="moves" class="moves"></ol>
       </aside>
     </main>
@@ -69,7 +81,7 @@
     </form>
   </dialog>
 
-  <script src="engine.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="engine.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

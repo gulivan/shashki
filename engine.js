@@ -596,7 +596,9 @@
 
   /**
    * Find the best move.
-   * opts: { variant: "classic" | "giveaway", timeMs, maxDepth, noise, history: [[h1,h2,irreversible], ...] }
+   * opts: { variant: "classic" | "giveaway", timeMs, maxDepth, noise, multi, history: [[h1,h2,irreversible], ...] }
+   * multi: score every root move with a full window (for game analysis); the result gets
+   * `scores`: [{ m, s }] best first, all from the last completed iteration.
    * history lists previous positions of the game (oldest first), used for repetition draws.
    */
   function think(board, toMove, opts = {}) {
@@ -621,7 +623,8 @@
 
     const rootMoves = genMoves(B, side);
     if (!rootMoves.length) return { move: null, score: giveaway ? MATE : -MATE, depth: 0 };
-    if (rootMoves.length === 1) return { move: rootMoves[0], score: 0, depth: 0, forced: true };
+    const multi = !!opts.multi;
+    if (rootMoves.length === 1 && !multi) return { move: rootMoves[0], score: 0, depth: 0, forced: true };
 
     nodes = 0; stopped = false;
     deadline = Date.now() + timeMs;
@@ -641,6 +644,7 @@
     }
 
     let bestMove = rootMoves[0], bestScore = 0, done = 0;
+    let scores = null;
     const startT = Date.now();
     for (let depth = 1; depth <= maxDepth; depth++) {
       let alpha = -MATE - 1, beta = MATE + 1;
@@ -652,21 +656,27 @@
       if (tf >= 0 && depth === 1) orderMoves(rootMoves, 0, tf, tt, tm);
 
       let iterBest = null, iterScore = -Infinity;
+      const iterScores = [];
       for (let i = 0; i < rootMoves.length; i++) {
         const m = rootMoves[i];
         make(m);
         let s;
-        if (i === 0) s = -search(depth - 1, -beta, -alpha, 1);
+        if (i === 0 || multi) s = -search(depth - 1, -MATE - 1, MATE + 1, 1);
         else {
           s = -search(depth - 1, -alpha - 1, -alpha, 1);
           if (!stopped && s > alpha) s = -search(depth - 1, -beta, -alpha, 1);
         }
         unmake(m);
         if (stopped) break;
+        iterScores.push({ m, s });
         if (s > iterScore) { iterScore = s; iterBest = m; }
         if (s > alpha) alpha = s;
       }
-      if (iterBest) {
+      if (multi) {
+        // only a complete iteration gives comparable scores for every move
+        if (stopped && scores) break;
+        if (!stopped) { scores = iterScores.sort((a, b) => b.s - a.s); bestMove = scores[0].m; bestScore = scores[0].s; }
+      } else if (iterBest) {
         // a partially searched iteration is still usable: its first move was the previous best
         bestMove = iterBest; bestScore = iterScore;
       }
@@ -676,7 +686,8 @@
       // don't start an iteration we likely can't finish
       if (Date.now() - startT > timeMs * 0.55) break;
     }
-    return { move: bestMove, score: bestScore, depth: done, nodes };
+    if (multi && !scores) scores = rootMoves.map((m) => ({ m, s: 0 }));
+    return { move: bestMove, score: bestScore, depth: done, nodes, scores };
   }
 
   // perft for tests
