@@ -353,7 +353,7 @@
   let wid = 0;
   function startWorker() {
     try {
-      worker = new Worker('worker.js?v=2');
+      worker = new Worker('worker.js?v=3');
       worker.onmessage = (e) => {
         const cb = pending.get(e.data.id);
         pending.delete(e.data.id);
