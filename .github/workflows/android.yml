@@ -62,7 +62,7 @@ jobs:
           APK="dist/shashki-$VERSION.apk"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           echo "build-tools: $BT"
-          "$BT/apksigner" verify --verbose --print-certs "$APK" | grep -E "^Verified|^Verifies|Signer #1 certificate (DN|SHA-256)"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | grep -E "^Verifies|v2 scheme|certificate (DN|SHA-256)"
           "$BT/aapt2" dump badging "$APK" | grep -E "^package:|^application-label"
           unzip -l "$APK" | grep -E "assets/web/(index.html|engine.js|worker.js)"
 
