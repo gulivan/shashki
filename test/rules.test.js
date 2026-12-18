@@ -54,4 +54,27 @@ for (const [board, side, expected] of [
   assert.deepStrictEqual(board, before);
 }
 
+// In giveaway, blocked and empty sides both win, regardless of static mobility.
+const giveaway = { variant: 'giveaway', maxDepth: 2, timeMs: 1000 };
+for (const b of [pos(['a7'], ['b8']), pos([], ['b8'])]) {
+  assert.strictEqual(E.think(b, 1, giveaway).score, E.MATE);
+  assert.strictEqual(E.think(b, 1).score, -E.MATE);
+}
+
+// A forced final sacrifice beats preserving mobility.
+const offer = E.think(pos(['c3'], ['e5']), 1, giveaway);
+assert.strictEqual(E.moveNotation(offer.move), 'c3-d4');
+assert.strictEqual(offer.score, E.MATE - 2);
+
+// Whoever moves first must capture the opponent's last man on ply three.
+const zugzwang = pos(['d4'], ['c7']);
+for (const side of [1, -1]) {
+  assert.strictEqual(E.think(zugzwang, side, giveaway).score, -E.MATE + 3);
+}
+
+// A man with two open diagonals is preferable to a stranded edge man.
+const mobile = pos(['c3'], ['h6']);
+assert.ok(E.evaluateGiveawayWhite(mobile) > 0);
+assert.strictEqual(E.evaluateGiveawayWhite(mobile), -E.evaluateGiveawayWhite(pos(['a3'], ['f6'])));
+
 console.log('rules ok');

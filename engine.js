@@ -282,27 +282,31 @@
   }
 
   /*
-   * Giveaway (поддавки): same moves, but a side that cannot move — every piece
-   * lost or blocked — wins. Fewer own pieces is good, kings are a liability
-   * (hard to give away, they capture everything), far-advanced men tend to
-   * turn into kings, and having few moves is close to winning.
+   * In giveaway, having a choice of moves helps set up the final sacrifice.
+   * Reward free diagonals and penalize stranded men, especially on the rim.
+   * Search handles the actual win by losing or blocking every piece.
    */
-  const GW = { king: 180, adv: 0.5, mobLate: 6, mobEarly: 3 };
+  const GW = { king: 60, man: 12, mob: 24, blocked: 64, edge: 120 };
   function evaluateGiveawayWhite(b) {
-    let s = 0, total = 0;
+    let score = 0;
     for (let sq = 0; sq < 32; sq++) {
       const p = b[sq];
       if (!p) continue;
-      total++;
-      if (p === 1) s -= 100 + ADV[7 - rowOf(sq)] * GW.adv;
-      else if (p === -1) s += 100 + ADV[rowOf(sq)] * GW.adv;
-      else if (p === 2) s -= GW.king;
-      else s += GW.king;
+      const rays = RAYS[sq];
+      if (p === 1 || p === -1) {
+        const d = p > 0 ? 0 : 2;
+        const left = rays[d], right = rays[d + 1];
+        const moves = (left.length && b[left[0]] === 0 ? 1 : 0)
+                    + (right.length && b[right[0]] === 0 ? 1 : 0);
+        const edge = !left.length || !right.length;
+        score += p * (GW.man + (moves ? moves * GW.mob : -GW.blocked) - (edge ? GW.edge : 0));
+      } else {
+        let moves = 0;
+        for (const ray of rays) if (ray.length && b[ray[0]] === 0) moves += 2;
+        score += (p > 0 ? 1 : -1) * (GW.king + moves * GW.mob);
+      }
     }
-    // mobility: the side with fewer moves is closer to being blocked, which wins
-    const wMob = countMoves(b, 1), bMob = countMoves(b, -1);
-    s += (bMob - wMob) * (total <= 12 ? GW.mobLate : GW.mobEarly);
-    return s;
+    return score;
   }
 
   function countMoves(b, side) {
