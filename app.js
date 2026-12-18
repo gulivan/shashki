@@ -487,7 +487,7 @@
     else if (played === best || played.s >= best.s) v = VERDICTS.best;
     else if (drop < 0.06) v = VERDICTS.good;
     else if (drop < 0.12) v = VERDICTS.inacc;
-    else if (drop < 0.18) v = VERDICTS.mist;
+    else if (drop < (game.variant === 'giveaway' ? 0.25 : 0.18)) v = VERDICTS.mist;
     else v = VERDICTS.blun;
     return { ...v, drop, best: v === VERDICTS.best || v === VERDICTS.forced ? null : best };
   }
